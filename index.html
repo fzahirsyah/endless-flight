@@ -43,6 +43,21 @@ body.touch{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none
 #keys{right:calc(74px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));display:grid;grid-template-columns:70px 70px;gap:6px}
 #keys button{height:44px;padding:0;touch-action:none}
 #bk{grid-column:span 2}
+#tcard{position:fixed;top:46px;left:14px;width:270px;z-index:4;background:rgba(10,16,28,.82);border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:12px 14px;display:none;box-shadow:0 4px 18px rgba(0,0,0,.4)}
+#tcard.on{display:block}
+#tprog{font-size:11px;opacity:.7}
+#ttitle{font-size:16px;font-weight:700;margin:2px 0 4px}
+#ttext{font-size:13px;line-height:1.45}
+#tkeys{margin:8px 0 2px;display:flex;flex-wrap:wrap;gap:6px}
+#tkeys kbd{font:600 13px ui-monospace,Menlo,monospace;background:#fff;color:#111;border-radius:6px;padding:3px 9px;box-shadow:0 2px 0 #9aa3b2}
+#tb{display:flex;gap:8px;margin-top:10px}
+#tb button{padding:5px 10px;font-size:12px}
+#tcard.ok{border-color:#52ff8f}
+.hl{outline:3px solid #ffd666!important;box-shadow:0 0 0 7px rgba(255,214,102,.35)!important;animation:hlp .8s infinite alternate;position:relative}
+#pad.hl,#lever.hl{position:fixed}
+@keyframes hlp{to{box-shadow:0 0 0 13px rgba(255,214,102,.1)}}
+.touch #tcard{left:50%;transform:translateX(-50%);top:calc(52px + env(safe-area-inset-top));width:min(92%,340px);padding:9px 12px}
+.touch #ttext{font-size:12px}
 </style>
 </head>
 <body>
@@ -52,8 +67,9 @@ body.touch{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none
 <canvas id="ck"></canvas>
 <canvas id="hud" aria-label="Head-up display"></canvas>
 <canvas id="pfd" aria-label="Flight instruments"></canvas>
-<div id="help" class="hud">W/↑ nose down · S/↓ nose up · A D / ← → roll · Q E rudder · Shift throttle + · Ctrl or Z throttle − · G gear · F/V flaps · B brake · P plane · U units · C camera · R level · M sound</div>
-<div id="bar"><button id="plane">Plane: Turboprop</button><button id="gear">Gear: up</button><button id="flap">Flaps: 0°</button><button id="time">Time of day</button><button id="inv">Pitch: ↑ is nose down</button><button id="units">Units: both</button><button id="snd">Sound: on</button><button id="cam">Camera: chase</button><button id="gauges">Gauges: on</button><button id="full">Full screen</button><button id="new">New world</button></div>
+<div id="help" class="hud">W/↑ nose down · S/↓ nose up · A D / ← → roll · Q E rudder · Shift throttle + · Ctrl or Z throttle − · G gear · F/V flaps · B brake · P plane · U units · T tutorial · C camera · R level · M sound</div>
+<div id="bar"><button id="plane">Plane: Turboprop</button><button id="gear">Gear: up</button><button id="flap">Flaps: 0°</button><button id="time">Time of day</button><button id="inv">Pitch: ↑ is nose down</button><button id="units">Units: both</button><button id="snd">Sound: on</button><button id="cam">Camera: chase</button><button id="tut">Tutorial</button><button id="gauges">Gauges: on</button><button id="full">Full screen</button><button id="new">New world</button></div>
+<div id="tcard"><div id="tprog"></div><div id="ttitle"></div><div id="ttext"></div><div id="tkeys"></div><div id="tb"><button id="tskip">Skip step</button><button id="tclose">Close</button></div></div>
 <button id="menu" aria-label="Menu">☰</button>
 <div id="touch"><div id="pad" aria-label="Flight stick"><div id="knob"></div></div><div id="keys"><button id="rl">◀ Rud</button><button id="rr">Rud ▶</button><button id="tg">Gear</button><button id="tf">Flaps</button><button id="bk">Brake</button></div><div id="lever" aria-label="Throttle"><div id="fill"></div><span>THR</span></div></div>
 <script>
@@ -559,6 +575,43 @@ $('full').onclick=e=>{
   const p=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
   if(p)p.catch(()=>say('Full screen is not available here'));e.target.blur();
 };
+/* guided tutorial: shows one control at a time and highlights it until you use it */
+const T_=m=>MOBILE?m[1]:m[0];
+let tut={i:-1,acc:0,ok:0,v0:0,p0:0},TUT=[];
+function tutSteps(){return[
+  {t:'Throttle',x:T_(['Hold Shift to add power. Ctrl or Z lowers it.','Slide the THR lever up.']),k:T_([['Shift'],[]]),hl:T_([[],['#lever']]),done:()=>s.thr>.7},
+  {t:'Take off',x:'Keep power on. Once you pass lift-off speed (shown on the HUD), pull the nose up.',k:T_([['S'],[]]),hl:T_([[],['#pad']]),done:()=>!s.onGround},
+  {t:'Gear up',x:'Raise the landing gear after takeoff to cut drag.',k:T_([['G'],[]]),hl:T_([['#gear'],['#tg']]),done:()=>!s.onGround&&!s.gear},
+  {t:'Roll and turn',x:'Roll to bank. Banked wings turn the plane. Q and E move the rudder.',k:T_([['A','D','Q','E'],[]]),hl:T_([['#help'],['#pad','#rl','#rr']]),done:(dt)=>(tut.acc+=Math.abs(s.rate[1])*dt)>1.2},
+  {t:'Climb and dive',x:'Control the nose. Keep an eye on speed: climbing slows you down and diving speeds you up.',k:T_([['W','S'],[]]),hl:T_([['#help'],['#pad']]),done:(dt)=>(tut.acc+=Math.abs(s.rate[0])*dt)>.3},
+  {t:'Change camera',x:'Cycle chase, cockpit and first person views.',k:T_([['C'],[]]),hl:T_([['#cam'],['#menu','#cam']]),menu:1,done:()=>view!==tut.v0},
+  {t:'Flaps',x:'Flaps add lift and drag, so you can fly slower. Use them for landing.',k:T_([['F','V'],[]]),hl:T_([['#flap'],['#tf']]),done:()=>s.flaps>0},
+  {t:'Change plane',x:'Each plane has its own engine and handling. Try another one.',k:T_([['P'],[]]),hl:T_([['#plane'],['#menu','#plane']]),menu:1,done:()=>planeNo!==tut.p0},
+  {t:'Ready to land',x:T_(['Fly to the RWY marker, heading north. Cut power with Z, gear down with G, flaps with F, stay above the amber speed zone, then hold B to brake.','Fly to the RWY marker, heading north. Pull THR down, tap Gear and Flaps, stay above the amber speed zone, then hold Brake.']),k:T_([['Z','G','F','B'],[]]),hl:T_([['#gear','#flap'],['#tg','#tf','#bk']]),done:null,last:1}
+];}
+function tutClear(){document.querySelectorAll('.hl').forEach(e=>e.classList.remove('hl'));}
+function tutShow(i){
+  tutClear();tut.i=i;tut.acc=0;tut.ok=0;tut.v0=view;tut.p0=planeNo;
+  const c=$('tcard');c.classList.remove('ok');
+  if(i<0||i>=TUT.length){c.classList.remove('on');if(MOBILE)$('bar').classList.remove('open');return;}
+  const st=TUT[i];c.classList.add('on');
+  $('tprog').textContent='Tutorial '+(i+1)+' / '+TUT.length;$('ttitle').textContent=st.t;$('ttext').textContent=st.x;
+  $('tkeys').innerHTML=st.k.map(k=>'<kbd>'+k+'</kbd>').join('');
+  $('tskip').textContent=st.last?'Finish':'Skip step';
+  if(MOBILE&&st.menu)$('bar').classList.add('open');
+  for(const q of st.hl)document.querySelectorAll(q).forEach(e=>e.classList.add('hl'));
+}
+function tutStart(){TUT=tutSteps();tutShow(0);}
+function tutEnd(){tutShow(-1);try{localStorage.setItem('ef-tut','1');}catch(e){}}
+function tutTick(dt){
+  if(tut.i<0)return;const st=TUT[tut.i];
+  if(tut.ok){if((tut.ok-=dt)<=0)tutShow(tut.i+1);return;}
+  if(st.done&&st.done(dt)){tut.ok=.8;$('tcard').classList.add('ok');$('ttitle').textContent='✓ '+st.t;}
+}
+$('tut').onclick=e=>{tutStart();e.target.blur();};
+$('tskip').onclick=()=>{TUT[tut.i]&&TUT[tut.i].last?tutEnd():tutShow(tut.i+1);};
+$('tclose').onclick=tutEnd;
+addEventListener('keydown',e=>{if(e.code==='KeyT'&&!e.repeat&&!e.ctrlKey&&!e.metaKey)tut.i<0?tutStart():tutEnd();});
 $('new').onclick=e=>{newWorld();e.target.blur();};
 $('time').onclick=e=>{tod=(tod+1)%3;e.target.blur();};
 $('inv').onclick=e=>{invert=!invert;e.target.textContent='Pitch: ↑ is nose '+(invert?'up':'down');e.target.blur();};
@@ -884,7 +937,7 @@ function tune(dt){ // lower or raise the 3D resolution to hold a smooth frame ra
 }
 function frame(t){
   const dt=Math.min(.05,(t-clock)/1000||0);clock=t;spin+=dt*(s?P.engine.jet?0:10+s.eng*(P.engine.type==='turboprop'?32:42):0);
-  update(dt);stream(s.p[0],s.p[2],MOBILE?1:2);sound();tune(dt);
+  update(dt);stream(s.p[0],s.p[2],MOBILE?1:2);sound();tune(dt);tutTick(dt);
   const dpr=Math.min(devicePixelRatio||1,quality),w=cv.clientWidth*dpr|0,h=cv.clientHeight*dpr|0;
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
   gl.viewport(0,0,w,h);
@@ -928,6 +981,7 @@ function frame(t){
 }
 newWorld();
 requestAnimationFrame(frame);
+try{if(!localStorage.getItem('ef-tut'))setTimeout(tutStart,1200);}catch(e){setTimeout(tutStart,1200);}
 </script>
 </body>
 </html>
